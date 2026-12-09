@@ -11,8 +11,8 @@ android {
         applicationId = "com.bulkcompress.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.0.1"
+        versionCode = 16
+        versionName = "2.4.0"
     }
     buildTypes {
         debug { isMinifyEnabled = false }
@@ -45,6 +45,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     testImplementation("junit:junit:4.13.2")
