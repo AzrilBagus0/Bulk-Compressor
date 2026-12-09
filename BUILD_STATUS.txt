@@ -1,0 +1,23 @@
+Bulk Compressor Ultimate 2.0.0 - development build
+
+Implemented in source:
+- Streaming ZIP/ZIP64 and ZIP-based XCL extraction.
+- 7z, TAR, TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, GZIP, BZIP2 and XZ extraction.
+- Extraction path traversal, duplicate/case collision, link and existing-output protections.
+- Pause/resume/cancel checkpoints.
+- Persisted pending queue restoration when URI grants remain valid.
+- Extraction byte progress, speed and approximate ETA.
+- Conservative metadata-only JPEG, PNG, MP3 and WAV optimization for selected standalone files.
+
+Validation not completed:
+- Full Android Gradle build and lint.
+- Runtime tests on Android/JoiPlay (not applicable for this app) / real devices.
+- 4 GB+ and 10 GB+ tests, SD-card and cloud document provider tests.
+- Media visual/audio fidelity tests on a broad fixture corpus.
+- Interrupted-operation recovery tests and signed release APK.
+
+Known limitations:
+- In-flight jobs restart from the beginning after process death; no byte-offset continuation.
+- Media optimization is not yet recursive for folder/archive entries.
+- TIFF, AVIF, HEIC, AAC, OGG, MKV, MOV, AVI, GIF and FLAC are not optimized.
+- 7z extraction stages to cache and therefore requires temporary free space.

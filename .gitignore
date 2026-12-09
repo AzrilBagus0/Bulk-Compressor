@@ -1,0 +1,12 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+# Never commit signing material
+*.jks
+*.keystore
+keystore.properties
