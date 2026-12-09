@@ -1,4 +1,4 @@
-Bulk Compressor Ultimate 2.0.0 - development build
+Bulk Compressor Ultimate 2.3.0 - development build
 
 Implemented in source:
 - Streaming ZIP/ZIP64 and ZIP-based XCL extraction.
@@ -21,3 +21,32 @@ Known limitations:
 - Media optimization is not yet recursive for folder/archive entries.
 - TIFF, AVIF, HEIC, AAC, OGG, MKV, MOV, AVI, GIF and FLAC are not optimized.
 - 7z extraction stages to cache and therefore requires temporary free space.
+
+
+2.2.0 UI and photo workflow:
+- Combined photo-compression home, archive tools, and settings navigation.
+- Multi-image picker and JPEG quality-based copy compression implemented.
+- Original photos remain unchanged.
+- Photo processing uses bitmap decoding; memory behavior requires device testing with large images.
+- Crop, arbitrary dimension resize, PNG/WebP output selection, EXIF orientation correction, and visual before/after comparison are not implemented.
+- Full Android Gradle build and runtime/device validation are pending.
+
+Version 2.2.0 additions: photo output format selection (JPEG/PNG/WebP), center-square crop, maximum long-edge resizing, and common EXIF orientation correction. Full Android Gradle/device validation remains pending.
+
+
+2.3.0 photo workflow additions:
+- Downsampled before/after preview for the first image in a batch.
+- Centered aspect-ratio crop presets: Original, 1:1, 4:3, 16:9, 3:2 and 9:16.
+- Separate streaming EXIF/bounds/decode passes replace full compressed-file readBytes().
+- Maximum-dimension mode uses sampled decoding to reduce bitmap memory pressure. Original-size decoding may still require substantial memory.
+- Duplicate output names preserve the selected extension.
+
+Validation: source package ZIP integrity can be checked locally; full Android Gradle build, lint, device/emulator execution and large-image stress testing remain unverified. Do not describe this as a tested APK.
+
+
+2.4.0 additions:
+- Adjustable crop rectangle using left/top/right/bottom percentage sliders.
+- Crop boundary reset control.
+- Crop applied after EXIF orientation and centered aspect-ratio preset.
+- Direct drag handles are not included; crop adjustment is slider-based.
+- Full Gradle build, lint and device testing remain unverified.

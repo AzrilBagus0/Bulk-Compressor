@@ -1,6 +1,6 @@
 # Bulk Compressor Ultimate — Android source project
 
-**Version:** 2.0.1 (development release; not yet production-validated)
+**Version:** 2.4.0 (development release; not yet production-validated)
 
 Bulk Compressor is an Android app for packaging selected files, folders and ZIP archives into ZIP64 or 7z archives. It uses Android's Storage Access Framework so users choose their own input and output locations.
 
@@ -49,7 +49,7 @@ The supplied sample `CompatibilityPatch.xcl` was confirmed as ZIP-compatible and
 3. Open **Actions** and enable workflows if GitHub asks.
 4. Run **Android CI** using **Run workflow**, or push a commit.
 5. Wait for tests, lint and both APK build tasks to finish.
-6. Download the `BulkCompressor-2.0.1-APKs` artifact from the successful workflow run.
+6. Download the `BulkCompressor-2.3.0-APKs` artifact from the successful workflow run.
 
 The release APK produced by this workflow is unsigned. It is suitable for local testing, not Play Store publishing. Configure a protected signing key and a signing workflow before distributing a production release.
 
@@ -100,3 +100,46 @@ Until these checks pass, describe this project as a **release candidate**, not a
 - ZIP and XCL extraction are streaming. 7z requires temporary cache storage. Cloud providers may not support every operation; device/SAF tests are still required.
 - Queue state is persisted, but in-flight extraction is not byte-offset resumable. A terminated item must be restarted from its beginning. Pause/resume works while the process is alive.
 - No full Android Gradle build, emulator/device run, 4 GB+ stress test or production signing was performed in this environment.
+
+
+## Version 2.1.0 — combined photo and archive interface
+
+- Redesigned the Compose UI with a blue-and-white Material 3 visual system, photo-compression home, archive-tools section, and settings section.
+- Added multi-image selection through Android's document picker and JPEG copy compression with selectable quality presets/custom slider.
+- Source photos are not overwritten; compressed JPEG copies are written to the selected output folder.
+- Retained the existing archive queue, ZIP/ZIP64 and 7z compression, ZIP-based XCL recognition, extraction, lossless metadata optimization, JavaScript cleanup, progress, pause/resume/cancel and queue persistence.
+- Photo output is JPEG and uses quality-based re-encoding; this is intentionally separate from the archive tool's lossless metadata-only optimizer. It is not a lossless image mode.
+- This release does not yet provide crop, dimension resizing, PNG/WebP output selection, EXIF orientation correction, or a before/after visual comparison.
+- Large photo decoding may require substantial memory; very large images should be tested on target devices.
+
+
+## Version 2.2.0 photo tools
+
+- Select JPEG, PNG, or WebP output.
+- Apply center-square cropping or a maximum long-edge size (2048, 1600, or 1080 pixels).
+- Correct common EXIF orientation values before exporting.
+- Originals remain untouched; exports are created in the selected output folder.
+- JPEG quality affects JPEG output; PNG is lossless and WebP behavior depends on Android encoder support.
+
+Note: the current crop tool is a centered square crop, not a freeform crop editor. Processing decodes each selected image into a bitmap, so very large images may require substantial memory. A full Android build and device testing are required before release.
+
+
+## Version 2.3.0 photo workflow improvements
+
+- Added a compact before/after preview for the first selected image. The preview is downsampled to a small display bitmap; it is a visual check, not a pixel-level fidelity validator.
+- Added centered aspect-ratio crop presets: Original, 1:1, 4:3, 16:9, 3:2 and 9:16. This is a preset crop tool, not a draggable/freeform crop editor.
+- Replaced whole-file `readBytes()` image loading with separate EXIF, bounds and decode streams. When a maximum long-edge size is selected, the decoder uses `inSampleSize` to reduce peak bitmap memory before final resizing. Original-size decoding can still use substantial memory for very large images.
+- Fixed duplicate output naming so the numeric suffix keeps the selected file extension.
+- Existing archive tools and source files remain unchanged by the photo export workflow.
+
+Validation note: ZIP source integrity and static source checks are performed for this package. A complete Android Gradle build, lint run, emulator/device test and large-image stress test have not been performed here.
+
+
+## Version 2.4.0 — adjustable crop boundaries
+
+- Added freeform crop boundaries with separate left, top, right and bottom percentage sliders.
+- The crop rectangle is applied after EXIF orientation correction and after the selected centered aspect-ratio preset.
+- Added a reset control to restore the full image frame.
+- The editor uses sliders rather than direct draggable handles on the image preview.
+- Existing preview, aspect-ratio presets, sampled decoding, archive features and settings are retained.
+- Full Android build, lint and device validation remain required.
