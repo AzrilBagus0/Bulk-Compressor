@@ -2,6 +2,10 @@ package com.bulkcompress.app
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -36,6 +40,22 @@ object AppScope {
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     val items = mutableStateListOf<Item>()
+    val photos = mutableStateListOf<Uri>()
+    var photoQuality by mutableStateOf(88)
+    var photoFormat by mutableStateOf("JPEG")
+    var maxDimension by mutableStateOf(0)
+    var cropRatio by mutableStateOf("Original")
+    // Normalized freeform crop edges (percent of the post-orientation, post-preset image).
+    var cropLeft by mutableStateOf(0f)
+    var cropTop by mutableStateOf(0f)
+    var cropRight by mutableStateOf(100f)
+    var cropBottom by mutableStateOf(100f)
+    var photoBusy by mutableStateOf(false)
+    var photoSummary by mutableStateOf("")
+    var previewBefore by mutableStateOf<Bitmap?>(null)
+    var previewAfter by mutableStateOf<Bitmap?>(null)
+    var previewBeforeLabel by mutableStateOf("")
+    var previewAfterLabel by mutableStateOf("")
     var outUri by mutableStateOf<Uri?>(null)
     var outName by mutableStateOf("")
     var format by mutableStateOf(Format.ZIP)
@@ -121,6 +141,149 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             items.add(Item(nextId++, u, name, kind))
         }
         persistQueue()
+    }
+
+    fun addPhotos(uris: List<Uri>) {
+        uris.forEach { uri ->
+            if (uri !in photos) {
+                try { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                catch (_: SecurityException) { }
+                photos.add(uri)
+            }
+        }
+        photoSummary = "${photos.size} photo(s) selected"
+        photos.firstOrNull()?.let { loadBeforePreview(it) }
+    }
+
+    private fun loadBeforePreview(uri: Uri) {
+        AppScope.scope.launch {
+            val bitmap = runCatching {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                var sample = 1
+                while (maxOf(options.outWidth, options.outHeight) / (sample * 2) > 640) sample *= 2
+                val decode = BitmapFactory.Options().apply { inSampleSize = sample }
+                ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decode) }
+            }.getOrNull()
+            previewBefore = bitmap
+            previewBeforeLabel = DocumentFile.fromSingleUri(ctx, uri)?.name ?: "Original"
+            previewAfter = null
+            previewAfterLabel = "Not processed yet"
+        }
+    }
+
+    fun removePhoto(uri: Uri) { photos.remove(uri) }
+
+    fun compressPhotos() {
+        val out = outUri ?: run { photoSummary = "Choose an output folder first"; return }
+        val output = DocumentFile.fromTreeUri(ctx, out) ?: run { photoSummary = "Output folder is unavailable"; return }
+        if (photos.isEmpty()) { photoSummary = "Select photos first"; return }
+        if (photoBusy) return
+        photoBusy = true
+        photoSummary = "Preparing photo compression…"
+        val selected = photos.toList()
+        val quality = photoQuality
+        val selectedFormat = photoFormat
+        val selectedMaxDimension = maxDimension
+        val selectedCropRatio = cropRatio
+        val selectedCropLeft = cropLeft
+        val selectedCropTop = cropTop
+        val selectedCropRight = cropRight
+        val selectedCropBottom = cropBottom
+        AppScope.scope.launch {
+            var success = 0
+            var failed = 0
+            var before = 0L
+            var after = 0L
+            try {
+                selected.forEachIndexed { index, uri ->
+                    try {
+                        val sourceName = DocumentFile.fromSingleUri(ctx, uri)?.name ?: "photo_${index + 1}"
+                        // Read EXIF and image bounds using separate streams; never load the entire
+                        // compressed source file into a ByteArray just to decode it.
+                        val orientation = try {
+                            ctx.contentResolver.openInputStream(uri)?.use { exifStream ->
+                                ExifInterface(exifStream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                            } ?: ExifInterface.ORIENTATION_NORMAL
+                        } catch (_: Throwable) { ExifInterface.ORIENTATION_NORMAL }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Cannot read image dimensions: $sourceName")
+                        val sample = if (selectedMaxDimension > 0) {
+                            var factor = 1
+                            while (maxOf(bounds.outWidth, bounds.outHeight) / (factor * 2) >= selectedMaxDimension) factor *= 2
+                            factor
+                        } else 1
+                        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                        var bitmap = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+                            ?: throw IllegalStateException("Cannot decode $sourceName")
+                        try {
+                            val matrix = Matrix().apply { when (orientation) {
+                                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                            } }
+                            if (!matrix.isIdentity) { val corrected = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true); if (corrected !== bitmap) { bitmap.recycle(); bitmap = corrected } }
+                            val ratio = when (selectedCropRatio) {
+                                "1:1" -> 1f; "4:3" -> 4f / 3f; "16:9" -> 16f / 9f
+                                "3:2" -> 3f / 2f; "9:16" -> 9f / 16f; else -> 0f
+                            }
+                            if (ratio > 0f) {
+                                val current = bitmap.width.toFloat() / bitmap.height.toFloat()
+                                val cropWidth = if (current > ratio) (bitmap.height * ratio).toInt().coerceAtLeast(1) else bitmap.width
+                                val cropHeight = if (current > ratio) bitmap.height else (bitmap.width / ratio).toInt().coerceAtLeast(1)
+                                val cropped = Bitmap.createBitmap(bitmap, (bitmap.width - cropWidth) / 2, (bitmap.height - cropHeight) / 2, cropWidth, cropHeight)
+                                if (cropped !== bitmap) bitmap.recycle()
+                                bitmap = cropped
+                            }
+                            // Apply the user's adjustable crop rectangle after the aspect-ratio preset.
+                            val left = (bitmap.width * (selectedCropLeft / 100f)).toInt().coerceIn(0, bitmap.width - 1)
+                            val top = (bitmap.height * (selectedCropTop / 100f)).toInt().coerceIn(0, bitmap.height - 1)
+                            val right = (bitmap.width * (selectedCropRight / 100f)).toInt().coerceIn(left + 1, bitmap.width)
+                            val bottom = (bitmap.height * (selectedCropBottom / 100f)).toInt().coerceIn(top + 1, bitmap.height)
+                            if (left != 0 || top != 0 || right != bitmap.width || bottom != bitmap.height) {
+                                val cropped = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+                                if (cropped !== bitmap) bitmap.recycle()
+                                bitmap = cropped
+                            }
+                            if (selectedMaxDimension > 0 && maxOf(bitmap.width, bitmap.height) > selectedMaxDimension) { val scale = selectedMaxDimension.toFloat()/maxOf(bitmap.width, bitmap.height); val resized = Bitmap.createScaledBitmap(bitmap, (bitmap.width*scale).toInt().coerceAtLeast(1), (bitmap.height*scale).toInt().coerceAtLeast(1), true); bitmap.recycle(); bitmap = resized }
+                            val base = sourceName.substringBeforeLast('.', sourceName)
+                            val ext = when(selectedFormat) { "PNG" -> "png"; "WEBP" -> "webp"; else -> "jpg" }
+                            var name = "${base}_compressed.$ext"
+                            var suffix = 1
+                            while (output.findFile(name) != null) { name = "${base}_compressed_$suffix.$ext"; suffix++ }
+                            val target = output.createFile(when(selectedFormat) { "PNG" -> "image/png"; "WEBP" -> "image/webp"; else -> "image/jpeg" }, name) ?: throw IllegalStateException("Cannot create output for $sourceName")
+                            val written = try {
+                                ctx.contentResolver.openOutputStream(target.uri, "w")?.use { stream ->
+                                    val format = when(selectedFormat) { "PNG" -> Bitmap.CompressFormat.PNG; "WEBP" -> if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP; else -> Bitmap.CompressFormat.JPEG }; if (!bitmap.compress(format, if (selectedFormat == "PNG") 100 else quality, stream)) throw IllegalStateException("JPEG encoder failed")
+                                } ?: throw IllegalStateException("Cannot write $name")
+                                true
+                            } catch (t: Throwable) { target.delete(); throw t }
+                            if (written) {
+                                if (index == 0) {
+                                    val preview = runCatching {
+                                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        ctx.contentResolver.openInputStream(target.uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                                        var samplePreview = 1
+                                        while (maxOf(opts.outWidth, opts.outHeight) / (samplePreview * 2) > 640) samplePreview *= 2
+                                        val decodePreview = BitmapFactory.Options().apply { inSampleSize = samplePreview }
+                                        ctx.contentResolver.openInputStream(target.uri)?.use { BitmapFactory.decodeStream(it, null, decodePreview) }
+                                    }.getOrNull()
+                                    previewAfter = preview
+                                    previewAfterLabel = name
+                                }
+                                val original = DocumentFile.fromSingleUri(ctx, uri)?.length()?.coerceAtLeast(0L) ?: 0L
+                                before += original; after += target.length(); success++
+                            }
+                        } finally { bitmap.recycle() }
+                    } catch (_: Throwable) { failed++ }
+                    photoSummary = "Processed ${index + 1}/${selected.size} · $success saved · $failed failed"
+                }
+                photoSummary = "Completed: $success saved, $failed failed · ${fmtSize(before)} → ${fmtSize(after)}"
+            } finally { photoBusy = false }
+        }
     }
 
     fun setOut(uri: Uri) {
